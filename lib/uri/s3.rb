@@ -13,15 +13,7 @@ module URI
     end
 
     def s3_region
-      @s3_region ||= begin
-                       resp = Aws::S3::Client.new.head_bucket(bucket: host)
-                       region = resp.respond_to?(:bucket_region) ? resp.bucket_region : "us-east-1"
-                       if region.empty?
-                         "us-east-1"
-                       else
-                         region
-                       end
-                     end
+      @s3_region ||= self.class.bucket_region(host)
     end
 
     def s3_object(options = {})
@@ -69,6 +61,10 @@ module URI
       s3_object.exists?
     end
 
+    BUCKET_REGIONS = {}
+    BUCKET_REGIONS_LOCK = Mutex.new
+    private_constant :BUCKET_REGIONS, :BUCKET_REGIONS_LOCK
+
     class << self
       def build_s3(bucket_name, key = "/")
         path = key.split("/").map { |component|  URI.encode_www_form_component(component) }.join("/")
@@ -76,6 +72,22 @@ module URI
       end
 
       alias build build_s3
+
+      def bucket_region(bucket)
+        cached = BUCKET_REGIONS_LOCK.synchronize { BUCKET_REGIONS[bucket] }
+        return cached if cached
+
+        region = look_up_bucket_region(bucket)
+        BUCKET_REGIONS_LOCK.synchronize { BUCKET_REGIONS[bucket] = region }
+      end
+
+      private
+
+      def look_up_bucket_region(bucket)
+        resp = Aws::S3::Client.new.head_bucket(bucket: bucket)
+        region = resp.respond_to?(:bucket_region) ? resp.bucket_region : "us-east-1"
+        region.empty? ? "us-east-1" : region
+      end
     end
 
     private
