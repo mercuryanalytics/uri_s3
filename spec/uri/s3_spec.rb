@@ -7,11 +7,10 @@ RSpec.describe URI::S3 do
   let(:head_bucket_calls) { [] }
 
   before do
-    calls = head_bucket_calls
     Aws.config[:s3] = {
       stub_responses: {
         head_bucket: lambda {|context|
-          calls << context.params[:bucket]
+          head_bucket_calls << context.params[:bucket]
           { bucket_region: "eu-west-2" }
         }
       }
@@ -43,18 +42,25 @@ RSpec.describe URI::S3 do
     expect(head_bucket_calls).to be_empty
   end
 
-  it "retries a lookup that failed" do
-    attempts = 0
-    Aws.config[:s3] = {
-      stub_responses: {
-        head_bucket: lambda {|_context|
-          attempts += 1
-          attempts == 1 ? "NotFound" : { bucket_region: "eu-west-2" }
+  context "when the first lookup fails" do
+    subject { URI("s3://#{bucket}/key").s3_object }
+
+    before do
+      Aws.config[:s3] = {
+        stub_responses: {
+          head_bucket: lambda {|context|
+            head_bucket_calls << context.params[:bucket]
+            head_bucket_calls.one? ? "NotFound" : { bucket_region: "eu-west-2" }
+          }
         }
       }
-    }
+    end
 
-    expect { URI("s3://#{bucket}/key").s3_object }.to raise_error(Aws::S3::Errors::NotFound)
-    expect(URI("s3://#{bucket}/key").s3_object.client.config.region).to eq "eu-west-2"
+    it "looks the region up again on the next call" do
+      expect { subject }.to raise_error(Aws::S3::Errors::NotFound)
+      subject
+
+      expect(head_bucket_calls).to eq [bucket, bucket]
+    end
   end
 end

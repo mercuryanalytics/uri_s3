@@ -77,16 +77,8 @@ module URI
         cached = BUCKET_REGIONS_LOCK.synchronize { BUCKET_REGIONS[bucket] }
         return cached if cached
 
-        region = look_up_bucket_region(bucket)
+        region = Aws::S3::Client.new.head_bucket(bucket: bucket).bucket_region
         BUCKET_REGIONS_LOCK.synchronize { BUCKET_REGIONS[bucket] = region }
-      end
-
-      private
-
-      def look_up_bucket_region(bucket)
-        resp = Aws::S3::Client.new.head_bucket(bucket: bucket)
-        region = resp.respond_to?(:bucket_region) ? resp.bucket_region : "us-east-1"
-        region.empty? ? "us-east-1" : region
       end
     end
 
@@ -101,9 +93,5 @@ module URI
     end
   end
 
-  if respond_to?(:register_scheme)
-    register_scheme "S3", S3
-  else
-    @@schemes['S3'] = S3
-  end
+  register_scheme "S3", S3
 end
